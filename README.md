@@ -30,6 +30,8 @@ python -m src.hard_subsets --cues outputs/cues.csv --gt outputs/gt.csv --out out
 
 `cues.csv` columns: head pose (`head_pitch/yaw_mat` from MediaPipe's face
 transform, `head_pitch/yaw_pnp` from solvePnP), `head_roll`, iris position
-(`iris_h_*`, `iris_v_*`) and eye openness (`ear_r`, `ear_l`, `ear`).
+(`iris_h_*`, `iris_v_*`), eye openness (`ear_r`, `ear_l`, `ear`), and two
+condition signals for the gate: head rotation magnitude (`head_rot_mat`,
+`head_rot_pnp`, degrees from frontal) and `ear_min` (the more closed eye).
 Images with no detected face keep their row with `mp_ok = 0` and are also
 listed in `cues_failures.csv`.
