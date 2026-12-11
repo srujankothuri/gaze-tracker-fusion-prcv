@@ -79,11 +79,80 @@ with `gt.csv` on `participant, day, image_id` without rerunning MediaPipe:
 | `subsets.csv` / `.json` | default subsets: \|MediaPipe head yaw\| > 7.82 deg (top 10%), mean EAR < 0.232 (lowest 10%), MediaPipe failures |
 | `subsets_rot.csv` / `.json` | same, but large head = rotation magnitude > 12.39 deg from frontal |
 | `subsets_ear_pp.csv` / `.json` | same, but low EAR = lowest 10% within each participant (controls for eye shape) |
+| `baseline_l2cs.csv` | B0 (L2CS-Net) predictions for every image; see "Baseline and fusion models" |
+| `baseline_l2cs_per_participant.csv` | B0 mean error per participant |
+| `baseline_l2cs_mapping.json` | the output-to-angle convention chosen for B0, with the candidates tried |
 
 Which subset definition goes in the report is still open. Head rotation in this
 dataset is small (median \|yaw\| 2.6 deg, 99th percentile 14.5 deg), and the global
 low-EAR subset is dominated by p01 and p09 (about 1,200 images each), which is why
 the per-participant variant exists.
+
+## Baseline and fusion models
+
+B0 (L2CS-Net on the raw face crops) runs on a GPU; features, fusion and evaluation run on a CPU.
+
+### B0 on Colab (GPU)
+
+1. Open `notebooks/colab_b0.ipynb` from GitHub in Colab, set the runtime to GPU (a T4 is fine), and choose Run all.
+2. The notebook mounts Drive and clones this repo. It uses `MyDrive/gaze/data/mpiifacegaze_jpg.zip` if present; otherwise it converts `MyDrive/gaze/data/MPIIFaceGaze_normalized.zip` with `src.convert_mpii`.
+3. It loads the weights from `MyDrive/gaze/weights/L2CSNet_gaze360.pkl`: L2CS-Net trained on Gaze360, from Py-Feat's Hugging Face re-host `py-feat/l2cs` (MIT).
+4. It writes `baseline_l2cs.csv`, `baseline_l2cs_mapping.json` and `baseline_l2cs_per_participant.csv` to `MyDrive/gaze/outputs/`. Copy them into `outputs/` to commit them.
+
+The same run from the command line:
+
+```bash
+python -m src.baseline_l2cs --root data/mpiifacegaze_jpg --weights weights/L2CSNet_gaze360.pkl --out outputs/baseline_l2cs.csv --viz 12
+```
+
+**Output convention.** Upstream L2CS-Net labels its two heads inconsistently, so `src.baseline_l2cs` searches 8 sign and swap candidates and keeps the best. The chosen mapping is **pitch = +b, yaw = +a**, where `a` and `b` are the first and second raw outputs. It beats the runner-up clearly (mean error 8.10 vs 18.19 deg on the mapping sample). Details are in `outputs/baseline_l2cs_mapping.json`.
+
+### Local CPU steps
+
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt torch scikit-learn pyarrow
+```
+
+Put `gt.csv` (from the conversion step) at `data/gt.csv`, then from the repo root:
+
+```bash
+python -m src.features --gt data/gt.csv --baseline outputs/baseline_l2cs.csv --out outputs/features.parquet
+python -m src.evaluate
+```
+
+`src.features` joins `gt.csv`, the B0 predictions and `cues.csv` into `outputs/features.parquet`. `src.evaluate` regenerates everything in `results/`. The first run takes about 2 minutes on a CPU. It caches the per-image predictions in `results/predictions.parquet` and the seed check in `results/seed_robustness.csv`. Delete these files to recompute them.
+
+### What `results/` contains
+
+| File | What it is |
+|---|---|
+| `main_table.md` / `.csv` | mean ± std of participant error per model, image-level mean, and improvement counts and Wilcoxon p-values against B0 and B1 |
+| `per_participant.csv`, `per_participant_bars.png` | error for each held-out participant |
+| `subset_table.csv`, `subset_bars.png` | error inside and outside each hard subset |
+| `ablation_cues.csv` | fusion models with one cue group (head, iris, eye) removed |
+| `ablation_gate.csv` | condition-aware model with one gate signal removed |
+| `seed_robustness.csv` | MLP fusion models across several seeds |
+| `gate_vs_head_rot.png`, `gate_vs_ear_min.png` | gate weight against head rotation and against eye openness |
+| `predictions.parquet` | per-image predictions for every model (cache) |
+
+### Main table
+
+Leave-one-person-out results on all 15 participants (`results/main_table.md`):
+
+| Model | mean±std | image mean | #impr vs B0 | p vs B0 | #impr vs B1 | p vs B1 |
+|---|---|---|---|---|---|---|
+| DNN baseline | 7.94 ± 1.89 | 7.94 | - | - | 4 | 0.1070 |
+| calibrated baseline | 7.32 ± 1.28 | 7.32 | 11 | 0.1070 | - | - |
+| simple fusion (ridge) | 5.89 ± 1.09 | 5.89 | 13 | 0.0006 | 15 | 0.0001 |
+| simple fusion | 6.07 ± 1.49 | 6.07 | 13 | 0.0009 | 13 | 0.0012 |
+| condition-aware fusion | 5.85 ± 1.37 | 5.85 | 14 | 0.0003 | 14 | 0.0003 |
+
+15 images where MediaPipe found no face are excluded from every model (44,985 evaluated).
+
+### Not committed
+
+`data/` (including `gt.csv`), `outputs/features.parquet` and `weights/` are not committed. Obtain them from the dataset and the Colab setup above.
 
 ## Data licence
 
