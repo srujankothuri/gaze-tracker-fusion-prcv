@@ -96,7 +96,7 @@ B0 (L2CS-Net on the raw face crops) runs on a GPU; features, fusion and evaluati
 
 1. Open `notebooks/colab_b0.ipynb` from GitHub in Colab, set the runtime to GPU (a T4 is fine), and choose Run all.
 2. The notebook mounts Drive and clones this repo. It uses `MyDrive/gaze/data/mpiifacegaze_jpg.zip` if present; otherwise it converts `MyDrive/gaze/data/MPIIFaceGaze_normalized.zip` with `src.convert_mpii`.
-3. It loads the weights from `MyDrive/gaze/weights/L2CSNet_gaze360.pkl`: L2CS-Net trained on Gaze360, from Py-Feat's Hugging Face re-host `py-feat/l2cs` (MIT).
+3. It loads the weights from `MyDrive/gaze/weights/L2CSNet_gaze360.pkl`: L2CS-Net trained on Gaze360, from Py-Feat's Hugging Face re-host `py-feat/l2cs` (shipped there as `l2cs_gaze360_resnet50.safetensors`, converted from this `.pkl`). The L2CS-Net code is MIT, but the Gaze360-trained weights fall under the Gaze360 research licence (no commercial use).
 4. It writes `baseline_l2cs.csv`, `baseline_l2cs_mapping.json` and `baseline_l2cs_per_participant.csv` to `MyDrive/gaze/outputs/`. Copy them into `outputs/` to commit them.
 
 The same run from the command line:
