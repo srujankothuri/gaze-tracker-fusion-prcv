@@ -21,6 +21,9 @@ Columns
   head_yaw_pnp
   head_pitch_mat   head pose from MediaPipe's facial transformation matrix
   head_yaw_mat
+  head_rot_mat     head rotation magnitude: angle in degrees between the way
+  head_rot_pnp     the face points and straight at the camera (0 = frontal);
+                   a condition signal for the gate
   head_roll        in-plane tilt of the line between the outer eye corners
   iris_h_r/l       iris centre along the eye-corner line: 0 at the image-left
                    corner, 1 at the image-right corner (same direction for
@@ -28,6 +31,7 @@ Columns
   iris_v_r/l       signed distance of the iris centre from the corner line,
                    divided by eye width; > 0 means below the line
   ear_r/l, ear     eye aspect ratio per eye and their mean (lower = more closed)
+  ear_min          EAR of the more closed eye; a condition signal for the gate
 
 _r / _l are the SUBJECT's right / left eye (image left / right in an
 unmirrored image).
@@ -76,8 +80,8 @@ PNP_MODEL = np.array([
 ], dtype=np.float64)
 
 CUE_COLS = ["mp_ok", "mp_padded", "head_pitch_pnp", "head_yaw_pnp", "head_pitch_mat",
-            "head_yaw_mat", "head_roll", "iris_h_r", "iris_v_r", "iris_h_l", "iris_v_l",
-            "ear_r", "ear_l", "ear"]
+            "head_yaw_mat", "head_rot_pnp", "head_rot_mat", "head_roll", "iris_h_r", "iris_v_r",
+            "iris_h_l", "iris_v_l", "ear_r", "ear_l", "ear", "ear_min"]
 
 
 def ensure_model(path: Path) -> Path:
@@ -170,6 +174,12 @@ def compute_cues(lm: np.ndarray, mat: np.ndarray | None, w: int, h: int, focal: 
     else:
         out["head_pitch_mat"] = out["head_yaw_mat"] = np.nan
 
+    # Rotation magnitude: with g = pitchyaw_to_vector(pitch, yaw), the angle to
+    # the frontal direction (0, 0, -1) is arccos(cos(pitch) * cos(yaw)).
+    for est in ("pnp", "mat"):
+        p, y = np.radians(out[f"head_pitch_{est}"]), np.radians(out[f"head_yaw_{est}"])
+        out[f"head_rot_{est}"] = float(np.degrees(np.arccos(np.clip(np.cos(p) * np.cos(y), -1.0, 1.0))))
+
     d = px[L_OUT] - px[R_OUT]
     out["head_roll"] = float(np.degrees(np.arctan2(d[1], d[0])))
 
@@ -179,6 +189,7 @@ def compute_cues(lm: np.ndarray, mat: np.ndarray | None, w: int, h: int, focal: 
     out["ear_r"] = _ear(px[R_EAR])
     out["ear_l"] = _ear(px[L_EAR])
     out["ear"] = 0.5 * (out["ear_r"] + out["ear_l"])
+    out["ear_min"] = min(out["ear_r"], out["ear_l"])
     return out
 
 
