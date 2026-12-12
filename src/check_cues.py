@@ -9,7 +9,11 @@
 2. If --gt has head_pitch/head_yaw, compares both MediaPipe head-pose
    estimates with it (correlation, mean abs difference, best sign). That
    tells us which estimate to use and whether a sign flip is needed.
-3. Prints the MediaPipe failure rate per participant and EAR statistics.
+3. Orientation check per participant (needs gaze_pitch/gaze_yaw in --gt):
+   iris position in the eye must correlate negatively with the gaze angles
+   (r1 = iris_h vs yaw < -0.5, r2 = iris_v vs pitch < -0.3). A positive r1
+   means the image is mirrored or the yaw sign is flipped.
+4. Prints the MediaPipe failure rate per participant and EAR statistics.
 """
 
 from __future__ import annotations
@@ -41,6 +45,29 @@ def head_pose_agreement(df):
             slope, icpt = np.polyfit(a[m], b[m], 1)
             print(f"  {est:>3} {ang:<5}  r = {r:+.3f}   MAE = {mae:6.2f}   MAE if sign flipped = {mae_flip:6.2f}"
                   f"   fit gt = {slope:.2f}*mp {icpt:+.2f}")
+
+
+def orientation_check(df):
+    print("\nOrientation check (iris position vs GT gaze, mp_ok images only):")
+    print(f"  {'participant':<12}{'n':>6}{'r1 (h~yaw)':>12}{'r2 (v~pitch)':>14}  result")
+    d = df[df["mp_ok"].fillna(0).astype(int) == 1].copy()
+    d["iris_h"] = (d["iris_h_r"] + d["iris_h_l"]) / 2
+    d["iris_v"] = (d["iris_v_r"] + d["iris_v_l"]) / 2
+    n_pass = n_all = 0
+    for p, g in d.groupby("participant"):
+        g = g.dropna(subset=["iris_h", "iris_v", "gaze_yaw", "gaze_pitch"])
+        if len(g) < 3:
+            continue
+        r1 = float(np.corrcoef(g["iris_h"], g["gaze_yaw"])[0, 1])
+        r2 = float(np.corrcoef(g["iris_v"], g["gaze_pitch"])[0, 1])
+        ok = r1 < -0.5 and r2 < -0.3
+        hint = ""
+        if not ok:
+            hint = "  (r1 > 0: image mirrored or yaw sign flipped)" if r1 > 0 else "  (weak correlation: check orientation/labels)"
+        print(f"  {p:<12}{len(g):>6}{r1:>+12.3f}{r2:>+14.3f}  {'PASS' if ok else 'FAIL'}{hint}")
+        n_pass += ok
+        n_all += 1
+    print(f"orientation check: {n_pass}/{n_all} participants pass")
 
 
 def draw_grid(df, images: Path, landmarks, out_path: Path, n: int, seed: int):
@@ -119,6 +146,9 @@ def main(argv=None):
 
     if {"head_pitch", "head_yaw"} <= set(df.columns):
         head_pose_agreement(df)
+
+    if {"gaze_pitch", "gaze_yaw"} <= set(df.columns):
+        orientation_check(df)
 
     draw_grid(df, args.images, lms, args.out_dir / "cue_check_grid.jpg", args.n, args.seed)
 
