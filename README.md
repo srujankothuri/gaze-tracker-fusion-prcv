@@ -12,6 +12,35 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requi
 Run everything from the repo root (`python -m src.<script>`). The MediaPipe
 FaceLandmarker model downloads itself to `models/` on first use.
 
+## Demo (quick start)
+
+Run `python demo.py` after the setup above (or `.venv/bin/python demo.py`).
+
+`demo.py` runs all five models (B0 DNN baseline, B1 calibrated baseline, M1_ridge, M1, M2)
+on the six MPIIFaceGaze crops of participant p07 in `demo/images/`. CPU is enough; it uses
+MPS/CUDA when available. It prints each model's (pitch, yaw) in degrees, the M2 gate, head
+rotation and minimum EAR per image, then the angular error of every model against the ground
+truth in `demo/images/gt.csv` and the mean per model.
+
+It saves one annotated image per input and a contact sheet `demo/output/summary.jpg` (arrows:
+B0 red, B1 orange, M1_ridge yellow, M1 green, M2 magenta, ground truth white). The fusion
+models in `models/demo/` (about 11 KB, committed) were trained on participants p00-p14
+**without p07**, so the demo images are an unseen person. Pipeline: face crop -> L2CS-Net ->
+MediaPipe cues -> fusion models.
+
+Own photos: `python demo.py --images path/to/photos --out my_output`. Images that are not
+448x448 are treated as ordinary photos: MediaPipe finds the eyes and the photo is warped to
+the training crop geometry first (`--mode photo` forces this, `--mode crop` skips it). No
+ground truth is needed. The photo needs a visible face and a frontal-ish camera view.
+
+Weights: the 96 MB L2CS-Net Gaze360 weights are not in the repo. If
+`weights/L2CSNet_gaze360.pkl` is missing, `demo.py` downloads the same weights from
+https://huggingface.co/py-feat/l2cs (`l2cs_gaze360_resnet50.safetensors`, a re-host of
+`L2CSNet_gaze360.pkl`) and caches them as `weights/l2cs_gaze360_resnet50.pth`; use
+`--weights` to point to your own copy. The MediaPipe FaceLandmarker model downloads on
+first use too. Licences: L2CS-Net code is MIT; the Gaze360-trained weights fall under the
+Gaze360 research licence (non-commercial use only). Demo images: MPIIFaceGaze, CC BY-NC-SA 4.0.
+
 ## Shared conventions (`src/utils.py`)
 
 - Every per-image CSV is keyed by `participant, day, image_id` (strings: read with
@@ -20,7 +49,7 @@ FaceLandmarker model downloads itself to `models/` on first use.
   yaw > 0 = toward image left. `pitchyaw_to_vector`, `angular_error_deg` and
   `draw_gaze_arrow` all use it.
 
-## 1. Convert the dataset (`src/convert_mpii.py`)
+## Convert the dataset (`src/convert_mpii.py`)
 
 Input: `MPIIFaceGaze_normalized.zip` (22.3 GB; 15 `pXX.mat` files, MATLAB 7.3 / HDF5,
 3000 images of 448x448 per participant). Output: `<out>/pXX/NNNN.jpg` (upright,
@@ -30,7 +59,7 @@ On Colab (conversion is CPU work, about 5 min on a 12-core laptop; the GPU is on
 needed later for L2CS-Net). Write the output to the VM's local disk, not to Drive:
 
 ```bash
-git clone -b cues-and-subsets https://github.com/srujankothuri/gaze-tracker-fusion-prcv.git
+git clone https://github.com/srujankothuri/gaze-tracker-fusion-prcv.git
 cd gaze-tracker-fusion-prcv && pip install -r requirements.txt h5py
 cp /content/drive/MyDrive/gaze/data/MPIIFaceGaze_normalized.zip /content/   # faster than reading through the mount
 python -m src.convert_mpii --zip /content/MPIIFaceGaze_normalized.zip --out /content/mpiifacegaze_jpg
@@ -51,7 +80,7 @@ found while checking the data:
   yaw on clearly frontal faces. So the hard subsets use MediaPipe's head pose, not
   this label.
 
-## 2. Geometric cues and hard subsets
+## Geometric cues and hard subsets
 
 ```bash
 python -m src.extract_cues --images data/mpiifacegaze_jpg --index data/mpiifacegaze_jpg/gt.csv --out outputs/cues.csv --landmarks data/derived/landmarks.npz --workers 8
@@ -83,7 +112,8 @@ with `gt.csv` on `participant, day, image_id` without rerunning MediaPipe:
 | `baseline_l2cs_per_participant.csv` | B0 mean error per participant |
 | `baseline_l2cs_mapping.json` | the output-to-angle convention chosen for B0, with the candidates tried |
 
-Which subset definition goes in the report is still open. Head rotation in this
+The evaluation includes the default definitions (`subsets.csv`) and the rotation
+and per-participant EAR variants. Head rotation in this
 dataset is small (median \|yaw\| 2.6 deg, 99th percentile 14.5 deg), and the global
 low-EAR subset is dominated by p01 and p09 (about 1,200 images each), which is why
 the per-participant variant exists.
@@ -109,12 +139,7 @@ python -m src.baseline_l2cs --root data/mpiifacegaze_jpg --weights weights/L2CSN
 
 ### Local CPU steps
 
-```bash
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt torch scikit-learn pyarrow
-```
-
-Put `gt.csv` (from the conversion step) at `data/gt.csv`, then from the repo root:
+Set up the environment as in Setup. Put `gt.csv` (from the conversion step) at `data/gt.csv`, then from the repo root:
 
 ```bash
 python -m src.features --gt data/gt.csv --baseline outputs/baseline_l2cs.csv --out outputs/features.parquet
